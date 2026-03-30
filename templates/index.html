@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VisualSearch — Image Retrieval System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* New theme: indigo/orange with slate backgrounds (more distinct). */
+      --bg: #070b19;
+      --surface: #0b1634;
+      --surface2: #0f234a;
+      --border: #1f3a66;
+      --accent: #4f46e5;   /* indigo */
+      --accent2: #f97316;  /* orange */
+      --accent3: #06b6d4;  /* cyan */
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --good: #22c55e;     /* green */
+      --warn: #fbbf24;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Noise texture overlay ── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.25;
+    }
+
+    /* ── Header ── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(7, 11, 25, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      font-family: 'Space Mono', monospace;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: -0.5px;
+    }
+
+    .logo span { color: var(--text); }
+
+    .header-tags {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .tag {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: var(--surface2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    /* ── Layout ── */
+    .app-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 0;
+      min-height: calc(100vh - 60px);
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ── Left Panel ── */
+    .left-panel {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      overflow-y: auto;
+    }
+
+    .panel-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+
+    /* ── Upload Zone ── */
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 2rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+      background: var(--surface2);
+    }
+
+    .upload-zone:hover,
+    .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(249, 115, 22, 0.10);
+    }
+
+    .upload-zone input[type=file] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .upload-icon {
+      font-size: 2.5rem;
+      margin-bottom: 0.75rem;
+      display: block;
+    }
+
+    .upload-zone p {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .upload-zone .upload-hint {
+      font-size: 0.72rem;
+      margin-top: 0.25rem;
+      color: var(--accent);
+      font-family: 'Space Mono', monospace;
+    }
+
+    #query-preview-wrap {
+      display: none;
+      margin-top: 1rem;
+      text-align: center;
+    }
+
+    #query-preview {
+      width: 100%;
+      max-height: 160px;
+      object-fit: contain;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      image-rendering: pixelated;
+    }
+
+    /* ── Controls ── */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    select, input[type=range], input[type=number] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0.5rem 0.75rem;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.85rem;
+      outline: none;
+      appearance: none;
+      transition: border-color 0.2s;
+    }
+
+    select:focus, input:focus {
+      border-color: var(--accent);
+    }
+
+    input[type=range] {
+      padding: 0;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .range-val {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.85rem;
+      color: var(--accent);
+      min-width: 28px;
+    }
+
+    /* ── Method badges ── */
+    .method-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.4rem;
+    }
+
+    .method-btn {
+      padding: 0.45rem 0.5rem;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--muted);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.68rem;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+      text-transform: uppercase;
+    }
+
+    .method-btn:hover { border-color: var(--accent); color: var(--text); }
+    .method-btn.active {
+      border-color: var(--accent);
+      background: rgba(79, 70, 229, 0.15);
+      color: var(--accent);
+    }
+
+    /* ── Search button ── */
+    .search-btn {
+      width: 100%;
+      padding: 0.75rem;
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 6px;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 1px;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .search-btn:hover { background: var(--accent2); transform: translateY(-1px); }
+    .search-btn:active { transform: translateY(0); }
+    .search-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    .search-btn .btn-loader {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      align-items: center;
+      justify-content: center;
+    }
+
+    .search-btn.loading .btn-loader { display: flex; }
+
+    /* ── Metrics mini panel ── */
+    .metrics-mini {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.3rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+
+    .metric-row:last-child { border-bottom: none; }
+
+    .metric-name { color: var(--muted); }
+    .metric-val {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .metric-val.good { color: var(--good); }
+    .metric-val.mid  { color: var(--warn); }
+    .metric-val.low  { color: var(--danger); }
+
+    /* ── Random query btn ── */
+    .rand-btn {
+      width: 100%;
+      padding: 0.5rem;
+      background: transparent;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .rand-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+
+    /* ── Right Panel ── */
+    .right-panel {
+      padding: 1.5rem 2rem;
+      overflow-y: auto;
+    }
+
+    /* ── Tabs ── */
+    .tab-bar {
+      display: flex;
+      gap: 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1.5rem;
+    }
+
+    .tab-btn {
+      padding: 0.6rem 1.2rem;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.72rem;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-transform: uppercase;
+      margin-bottom: -1px;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* ── Results grid ── */
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .results-title {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+      letter-spacing: 1px;
+    }
+
+    .results-title span { color: var(--accent); }
+
+    .results-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+
+    .result-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      transition: all 0.2s;
+      animation: cardIn 0.3s ease both;
+      display: flex;
+      gap: 0;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .result-card:hover {
+      border-color: var(--accent2);
+      transform: translateY(-2px);
+      box-shadow: 0 10px 28px rgba(249,115,22,0.15);
+    }
+
+    .result-card.match {
+      border-color: var(--good);
+    }
+
+    .result-card.match:hover {
+      box-shadow: 0 10px 28px rgba(34,197,94,0.18);
+    }
+
+    .result-img-wrap {
+      position: relative;
+      aspect-ratio: auto;
+      width: 130px;
+      height: 100px;
+      background: var(--surface2);
+      flex-shrink: 0;
+    }
+
+    .result-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      image-rendering: pixelated;
+      display: block;
+    }
+
+    .rank-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(0,0,0,0.7);
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.6rem;
+      padding: 2px 5px;
+      border-radius: 3px;
+    }
+
+    .match-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: var(--good);
+      color: #000;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.55rem;
+      padding: 2px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+    }
+
+    .no-match-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: var(--danger);
+      color: #000;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.55rem;
+      padding: 2px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+    }
+
+    .result-info {
+      padding: 0.75rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1;
+    }
+
+    .result-class {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: capitalize;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .result-sim {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .sim-bar {
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      margin-top: 5px;
+      overflow: hidden;
+    }
+
+    .sim-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      border-radius: 2px;
+      transition: width 0.4s ease;
+    }
+
+    /* ── Empty/loading state ── */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 300px;
+      gap: 1rem;
+      color: var(--muted);
+    }
+
+    .empty-icon { font-size: 3rem; opacity: 0.3; }
+    .empty-text { font-size: 0.85rem; }
+
+    .loading-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .skeleton {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      animation: pulse 1.5s ease infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .skeleton-img { aspect-ratio: 1; background: var(--surface2); }
+    .skeleton-text { height: 12px; background: var(--surface2); margin: 8px; border-radius: 3px; }
+
+    /* ── Analytics Tab ── */
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .analytics-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem;
+    }
+
+    .analytics-card h3 {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+
+    /* ── Table ── */
+    .metrics-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .metrics-table th {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .metrics-table td {
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .metrics-table tr:last-child td { border-bottom: none; }
+    .metrics-table tr:hover td { background: var(--surface2); }
+
+    .bar-cell { width: 100px; }
+
+    .mini-bar {
+      height: 6px;
+      background: var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .mini-fill {
+      height: 100%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+    }
+
+    /* ── Notification ── */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 1.5rem;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      font-size: 0.8rem;
+      z-index: 999;
+      transform: translateY(100px);
+      opacity: 0;
+      transition: all 0.3s;
+    }
+
+    .toast.show { transform: none; opacity: 1; }
+    .toast.error { border-color: var(--danger); color: var(--danger); }
+    .toast.success { border-color: var(--good); color: var(--good); }
+
+    /* ── Scrollbars ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Visual<span>Search</span></div>
+  <div class="header-tags">
+    <span class="tag">TensorFlow/Keras</span>
+    <span class="tag">Flask</span>
+    <span class="tag">Deep Learning CV</span>
+  </div>
+</header>
+
+<div class="app-grid">
+
+  <!-- ── Left Panel ── -->
+  <aside class="left-panel">
+
+    <div>
+      <div class="panel-label">Query Image</div>
+      <div class="upload-zone" id="drop-zone" style="display:none">
+        <input type="file" id="img-input" accept="image/*" disabled />
+        <span class="upload-icon">🔍</span>
+        <p>Drop image or click to upload</p>
+        <p class="upload-hint">PNG / JPG / any format</p>
+      </div>
+      <div id="query-preview-wrap">
+        <img id="query-preview" src="" alt="Query" />
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Dataset</div>
+      <select id="dataset-select">
+        <option value="cifar10">CIFAR-10 (10 classes, 32×32)</option>
+        <option value="mnist">MNIST (digits, 32×32)</option>
+        <option value="stl10">STL-10 (10 classes, 96×96)</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="panel-label">Class Label (Query)</div>
+      <select id="label-select"></select>
+    </div>
+
+    <div>
+      <div class="panel-label">Retrieval Method</div>
+      <div class="method-grid">
+        <button class="method-btn" data-method="lbp">LBP</button>
+        <button class="method-btn" data-method="nn">NN</button>
+        <button class="method-btn" data-method="dnn">DNN</button>
+        <button class="method-btn active" data-method="cnn">CNN ✦</button>
+        <button class="method-btn" data-method="fstd">FSTD</button>
+        <button class="method-btn" data-method="hybrid">Hybrid</button>
+        <button class="method-btn" data-method="color">Color</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Top-K Results</div>
+      <div class="range-row">
+        <input type="range" id="k-slider" min="1" max="30" value="10" />
+        <span class="range-val" id="k-display">10</span>
+      </div>
+    </div>
+
+    <button class="search-btn" id="search-btn">
+      <span class="btn-text">▶ RETRIEVE</span>
+      <span class="btn-loader">⏳ Searching...</span>
+    </button>
+
+    <button class="rand-btn" id="rand-btn">↻ Use random gallery image</button>
+    <button class="rand-btn" id="rand-btn-class" style="margin-top:0.5rem">↻ Use random from selected class</button>
+
+    <div id="result-metrics" style="display:none">
+      <div class="panel-label">Query Metrics</div>
+      <div class="metrics-mini">
+        <div class="metric-row">
+          <span class="metric-name">p (Precision@K)</span>
+          <span class="metric-val" id="m-precision">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-name">r (Recall@K)</span>
+          <span class="metric-val" id="m-recall">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-name">Matched (Top-K)</span>
+          <span class="metric-val" id="m-matched">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-name">Method</span>
+          <span class="metric-val" id="m-method">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-name">Results</span>
+          <span class="metric-val" id="m-k">—</span>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── Right Panel ── -->
+  <main class="right-panel">
+
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="results">Results</button>
+      <button class="tab-btn" data-tab="analytics">Analytics</button>
+      <button class="tab-btn" data-tab="about">About Methods</button>
+    </div>
+
+    <!-- Results Tab -->
+    <div class="tab-pane active" id="tab-results">
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">🖼</div>
+        <div class="empty-text">Select a query from the dataset pool and click Retrieve</div>
+      </div>
+      <div id="loading-state" class="loading-grid" style="display:none">
+        <!-- Skeleton cards added dynamically -->
+      </div>
+      <div id="results-container" style="display:none">
+        <div class="results-header">
+          <div class="results-title">Retrieved Images — <span id="results-count">0</span> results</div>
+        </div>
+        <div style="margin: 0.75rem 0 1.25rem 0; padding: 0 0.1rem; color: var(--muted); font-size: 0.8rem;">
+          <div id="target-label-text">Target label: —</div>
+          <div id="matched-count-text">Matched: —</div>
+        </div>
+        <div class="results-grid" id="results-grid"></div>
+      </div>
+    </div>
+
+    <!-- Analytics Tab -->
+    <div class="tab-pane" id="tab-analytics">
+      <div class="analytics-grid">
+        <div class="analytics-card" style="grid-column: span 2">
+          <h3>Method Comparison — <span id="analytics-dataset">cifar10</span></h3>
+          <table class="metrics-table" id="metrics-table">
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th>p (Precision@K)</th>
+                <th>p (Median)</th>
+                <th>r (Recall@K)</th>
+                <th>map (mAP)</th>
+                <th>mAP Chart</th>
+              </tr>
+            </thead>
+            <tbody id="metrics-tbody">
+              <tr><td colspan="6" style="color:var(--muted);padding:1rem">
+                Loading metrics... (run train_pipeline.py first)
+              </td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- About Tab -->
+    <div class="tab-pane" id="tab-about">
+      <div class="analytics-grid">
+
+        <div class="analytics-card">
+          <h3>Task 1 — LBP</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            Local Binary Patterns encode texture by thresholding each pixel against its circular neighbourhood.
+            Multi-scale LBP (r=1,2,3) captures texture at multiple granularities.
+            <br><br><strong style="color:var(--text)">Strengths:</strong> Fast, interpretable, no training needed, rotation-invariant variants available.
+            <br><strong style="color:var(--text)">Limitations:</strong> No semantic understanding, sensitive to illumination changes, ignores colour.
+          </p>
+        </div>
+
+        <div class="analytics-card">
+          <h3>Task 2 — NN / DNN</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            Autoencoder networks learn compact bottleneck representations by minimising reconstruction loss.
+            DNN adds depth (3 encoder layers) for richer hierarchy.
+            <br><br><strong style="color:var(--text)">NN vs CNN:</strong> No weight sharing, no spatial invariance. A 1-pixel shift changes the representation completely.
+            DNN can learn global correlations but not local spatial structure.
+          </p>
+        </div>
+
+        <div class="analytics-card">
+          <h3>Task 3 — CNN</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            CNN features are extracted using a MobileNetV2 pretrained backbone with a dense bottleneck embedding.
+            This improves retrieval consistency (same encoder for gallery and query).
+            <br><br><strong style="color:var(--text)">Goal:</strong> stable spatial feature embeddings for top-K retrieval.
+          </p>
+        </div>
+
+        <div class="analytics-card">
+          <h3>Task 4 — FSTD (Novel)</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            <strong style="color:var(--accent)">Frequency-Spatial-Texture Descriptor</strong> — an original 46-D feature combining:
+            <br>• F: FFT radial band energies (global frequency distribution)
+            <br>• S: Weighted gradient orientation histogram
+            <br>• T: Per-channel RGB LBP histograms
+            <br>• V: 2×2 block colour variance pyramid
+            <br><br>Jointly models what frequencies exist, where edges point, how texture varies per channel, and spatial colour complexity.
+          </p>
+        </div>
+
+        <div class="analytics-card">
+          <h3>Task 5 — Hybrid</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            CNN features (deep spatial) concatenated with FSTD features (handcrafted multimodal).
+            Both L2-normalised before fusion to equalise scales.
+            <br><br>Fusion exploits complementary information: CNN captures semantic structure, FSTD adds explicit frequency and texture cues that CNN may underweight.
+          </p>
+        </div>
+
+        <div class="analytics-card">
+          <h3>Task 6 — Colour Features</h3>
+          <p style="font-size:0.82rem;color:var(--muted);line-height:1.7">
+            <strong style="color:var(--text)">Intra-channel:</strong> mean, std, skewness, kurtosis per R/G/B channel + HSV statistics.
+            <br><strong style="color:var(--text)">Inter-channel:</strong> Pearson correlations and normalised covariances between channel pairs.
+            <br><strong style="color:var(--text)">Spatial:</strong> Per 4×4-block mean colours for spatial distribution.
+            <br><br>Combined with LBP or CNN for richer retrieval, especially for colour-distinct categories.
+          </p>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+  // ── State ──
+  let selectedMethod = 'cnn';
+  let selectedFile = null;
+  let queryB64 = null;
+  let queryIndex = null;
+
+  const CLASS_NAMES = {
+    cifar10: ['airplane','automobile','bird','cat','deer','dog','frog','horse','ship','truck'],
+    mnist: ['0','1','2','3','4','5','6','7','8','9'],
+    stl10: ['airplane','bird','car','cat','deer','dog','horse','monkey','ship','truck']
+  };
+
+  function setLabelOptions(dataset) {
+    const sel = document.getElementById('label-select');
+    const labels = CLASS_NAMES[dataset] || CLASS_NAMES.cifar10;
+    sel.innerHTML = '';
+    labels.forEach((name, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = `${name}`;
+      sel.appendChild(opt);
+    });
+  }
+
+  // ── Method selection ──
+  document.querySelectorAll('.method-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.method-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedMethod = btn.dataset.method;
+    });
+  });
+
+  // ── Tab switching ──
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      if (btn.dataset.tab === 'analytics') loadMetrics();
+    });
+  });
+
+  // ── K slider ──
+  const kSlider = document.getElementById('k-slider');
+  const kDisplay = document.getElementById('k-display');
+  kSlider.addEventListener('input', () => { kDisplay.textContent = kSlider.value; });
+
+  // ── File input ──
+  const imgInput = document.getElementById('img-input');
+  const dropZone = document.getElementById('drop-zone');
+  const queryPreviewWrap = document.getElementById('query-preview-wrap');
+  const queryPreview = document.getElementById('query-preview');
+
+  imgInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  function handleFile(file) {
+    selectedFile = file;
+    queryIndex = null;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      queryPreview.src = e.target.result;
+      queryPreviewWrap.style.display = 'block';
+      queryB64 = null;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ── Dataset change ──
+  document.getElementById('dataset-select').addEventListener('change', () => {
+    document.getElementById('analytics-dataset').textContent =
+      document.getElementById('dataset-select').value;
+    setLabelOptions(document.getElementById('dataset-select').value);
+    queryIndex = null;
+    queryB64 = null;
+    selectedFile = null;
+    queryPreviewWrap.style.display = 'none';
+
+    // If Analytics tab is open, refresh its table for the new dataset.
+    const analyticsPane = document.getElementById('tab-analytics');
+    if (analyticsPane && analyticsPane.classList.contains('active')) {
+      loadMetrics();
+    }
+  });
+
+  // Initial label dropdown population
+  setLabelOptions(document.getElementById('dataset-select').value);
+
+  // ── Random query ──
+  document.getElementById('rand-btn').addEventListener('click', async () => {
+    const dataset = document.getElementById('dataset-select').value;
+    try {
+      const res = await fetch(`/api/random_query?dataset=${dataset}`);
+      const data = await res.json();
+      if (data.error) { showToast(data.error, 'error'); return; }
+      queryPreview.src = `data:image/png;base64,${data.image_b64}`;
+      queryPreviewWrap.style.display = 'block';
+      queryB64 = null;
+      queryIndex = data.query_index ?? data.index ?? null;
+      // Keep dropdown consistent with the chosen query image label.
+      if (data.label !== undefined && data.label !== null) {
+        document.getElementById('label-select').value = String(data.label);
+      }
+      selectedFile = null;
+      showToast(`Loaded random: ${data.class_name} (idx ${data.index})`, 'success');
+      // Immediately retrieve results using the chosen method.
+      await doSearch();
+    } catch (e) {
+      showToast('Failed to load random image', 'error');
+    }
+  });
+
+  // ── Random query (from selected class) ──
+  document.getElementById('rand-btn-class').addEventListener('click', async () => {
+    const dataset = document.getElementById('dataset-select').value;
+    const label = document.getElementById('label-select').value;
+    try {
+      const res = await fetch(`/api/random_query?dataset=${dataset}&label=${label}`);
+      const data = await res.json();
+      if (data.error) { showToast(data.error, 'error'); return; }
+      queryPreview.src = `data:image/png;base64,${data.image_b64}`;
+      queryPreviewWrap.style.display = 'block';
+      queryB64 = null;
+      queryIndex = data.query_index ?? data.index ?? null;
+      selectedFile = null;
+      // Ensure label dropdown matches the chosen query image.
+      if (data.label !== undefined && data.label !== null) {
+        document.getElementById('label-select').value = String(data.label);
+      }
+      showToast(`Loaded random class=${label}: ${data.class_name} (idx ${data.index})`, 'success');
+      await doSearch();
+    } catch (e) {
+      showToast('Failed to load random class image', 'error');
+    }
+  });
+
+  // ── Search ──
+  document.getElementById('search-btn').addEventListener('click', doSearch);
+
+  async function doSearch() {
+    if (!selectedFile && !queryB64 && queryIndex === null) {
+      showToast('Please upload or select a query image first', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('search-btn');
+    btn.disabled = true;
+    btn.classList.add('loading');
+
+    showLoading();
+
+    try {
+      const dataset = document.getElementById('dataset-select').value;
+      const k = kSlider.value;
+      const formData = new FormData();
+
+      if (queryIndex !== null) {
+        formData.append('query_index', queryIndex);
+        // Filter retrieval results to only the selected label.
+        formData.append('target_label', document.getElementById('label-select').value);
+      } else if (selectedFile) {
+        formData.append('image', selectedFile);
+      } else {
+        // Convert base64 to blob
+        const blob = b64ToBlob(queryB64, 'image/png');
+        formData.append('image', blob, 'query.png');
+      }
+
+      formData.append('dataset', dataset);
+      formData.append('method', selectedMethod);
+      formData.append('k', k);
+
+      const res = await fetch('/api/retrieve', { method: 'POST', body: formData });
+      const data = await res.json();
+
+      if (data.error) {
+        showToast(data.error, 'error');
+        showEmpty();
+        return;
+      }
+
+      renderResults(data);
+      updateMetricsMini(data.metrics);
+
+    } catch (e) {
+      showToast(`Error: ${e.message}`, 'error');
+      showEmpty();
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('loading');
+    }
+  }
+
+  function b64ToBlob(b64, type) {
+    const bytes = atob(b64);
+    const arr = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+    return new Blob([arr], { type });
+  }
+
+  // ── Render results ──
+  function renderResults(data) {
+    const container = document.getElementById('results-container');
+    const grid = document.getElementById('results-grid');
+    const countEl = document.getElementById('results-count');
+
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('loading-state').style.display = 'none';
+    container.style.display = 'block';
+
+    const queryLabel = (data.query_label !== undefined && data.query_label !== null)
+      ? parseInt(data.query_label)
+      : null;
+
+    const targetLabel = (data.target_label !== undefined && data.target_label !== null)
+      ? parseInt(data.target_label)
+      : queryLabel;
+
+    const matchedCount = (data.metrics && data.metrics.matched_count !== undefined && data.metrics.matched_count !== null)
+      ? parseInt(data.metrics.matched_count)
+      : null;
+
+    const kVal = (data.metrics && data.metrics.k !== undefined && data.metrics.k !== null)
+      ? parseInt(data.metrics.k)
+      : null;
+
+    // Visible summary for quick analysis.
+    const targetEl = document.getElementById('target-label-text');
+    if (targetEl) {
+      targetEl.textContent = `Target label: ${targetLabel !== null ? targetLabel : '—'}`;
+    }
+    const matchedEl = document.getElementById('matched-count-text');
+    if (matchedEl) {
+      if (matchedCount !== null && kVal !== null && !Number.isNaN(matchedCount) && !Number.isNaN(kVal)) {
+        matchedEl.textContent = `Matched: ${matchedCount}/${kVal}`;
+      } else {
+        matchedEl.textContent = 'Matched: —';
+      }
+    }
+
+    // Always render full Top-K results for analysis; show correctness only via MATCH badge.
+    const resultsToRender = data.results;
+    countEl.textContent = resultsToRender.length;
+    grid.innerHTML = '';
+
+    // Show query image at top if retrieved
+    if (data.query_image) {
+      queryPreview.src = `data:image/png;base64,${data.query_image}`;
+      queryPreviewWrap.style.display = 'block';
+    }
+
+    // Max sim for bar scaling
+    const maxSim = resultsToRender.length > 0 ? Math.max(...resultsToRender.map(r => r.similarity)) : 1;
+
+    resultsToRender.forEach((r, i) => {
+      const isMatch = (targetLabel !== null) ? (r.label === targetLabel) : false;
+      let badgeHtml = '';
+      if (targetLabel !== null) {
+        if (isMatch) {
+          badgeHtml = `<div class="match-badge">MATCH (label=${targetLabel})</div>`;
+        } else {
+          badgeHtml = `<div class="no-match-badge">NO MATCH (label=${r.label})</div>`;
+        }
+      }
+      const simPct = Math.round((r.similarity / maxSim) * 100);
+      const card = document.createElement('div');
+      card.className = `result-card${isMatch ? ' match' : ''}`;
+      card.style.animationDelay = `${i * 40}ms`;
+      card.innerHTML = `
+        <div class="result-img-wrap">
+          <img class="result-img" src="data:image/png;base64,${r.image_b64}" alt="${r.class_name}" />
+          <div class="rank-badge">#${r.rank}</div>
+          ${badgeHtml}
+        </div>
+        <div class="result-info">
+          <div class="result-class">${r.class_name}</div>
+          <div class="result-sim">label: ${r.label}</div>
+          <div class="result-sim">sim: ${r.similarity.toFixed(4)}</div>
+          <div class="sim-bar"><div class="sim-fill" style="width:${simPct}%"></div></div>
+        </div>`;
+      grid.appendChild(card);
+    });
+  }
+
+  function updateMetricsMini(metrics) {
+    const p = (metrics.p ?? metrics.precision ?? 0);
+    const r = (metrics.r ?? metrics.recall ?? 0);
+    const kVal = (metrics.k !== undefined && metrics.k !== null) ? parseInt(metrics.k) : null;
+    const matched = (metrics.matched_count !== undefined && metrics.matched_count !== null)
+      ? parseInt(metrics.matched_count)
+      : null;
+    const el = document.getElementById('m-precision');
+    el.textContent = (p * 100).toFixed(1) + '%';
+    el.className = 'metric-val ' + (p > 0.6 ? 'good' : p > 0.3 ? 'mid' : 'low');
+
+    const elR = document.getElementById('m-recall');
+    elR.textContent = (r * 100).toFixed(1) + '%';
+    elR.className = 'metric-val ' + (r > 0.6 ? 'good' : r > 0.3 ? 'mid' : 'low');
+
+    const elM = document.getElementById('m-matched');
+    if (matched !== null && kVal !== null && !Number.isNaN(kVal)) {
+      elM.textContent = `${matched}/${kVal}`;
+      elM.className = 'metric-val ' + (matched >= kVal * 0.8 ? 'good' : matched >= kVal * 0.4 ? 'mid' : 'low');
+    } else {
+      elM.textContent = '—';
+      elM.className = 'metric-val low';
+    }
+
+    document.getElementById('m-method').textContent = metrics.method.toUpperCase();
+    document.getElementById('m-k').textContent = metrics.k;
+    document.getElementById('result-metrics').style.display = 'block';
+  }
+
+  // ── Loading/Empty states ──
+  function showLoading() {
+    const k = parseInt(kSlider.value);
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('results-container').style.display = 'none';
+    const ls = document.getElementById('loading-state');
+    ls.style.display = 'grid';
+    ls.innerHTML = Array(k).fill(0).map(() => `
+      <div class="skeleton">
+        <div class="skeleton-img"></div>
+        <div class="skeleton-text"></div>
+        <div class="skeleton-text" style="width:60%;margin-top:4px"></div>
+      </div>`).join('');
+  }
+
+  function showEmpty() {
+    document.getElementById('empty-state').style.display = 'flex';
+    document.getElementById('loading-state').style.display = 'none';
+    document.getElementById('results-container').style.display = 'none';
+  }
+
+  // ── Load metrics table ──
+  async function loadMetrics() {
+    const dataset = document.getElementById('dataset-select').value;
+    try {
+      const res = await fetch(`/api/metrics?dataset=${dataset}`);
+      const data = await res.json();
+      if (data.error) { return; }
+
+      const tbody = document.getElementById('metrics-tbody');
+      tbody.innerHTML = '';
+
+      const maxMap = Math.max(...Object.values(data).map(m => (m.map ?? m.mAP ?? 0)));
+
+      Object.entries(data).forEach(([method, m]) => {
+        const pVal = (m.p ?? m.precision ?? 0);
+        const pMedianVal = (m.p_median ?? m.pMedian ?? pVal);
+        const rVal = (m.r ?? m.recall ?? 0);
+        const mapVal = (m.map ?? m.mAP ?? 0);
+        const mapPct = Math.round((mapVal / Math.max(maxMap, 0.01)) * 100);
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td><strong style="font-family:'Space Mono',monospace;font-size:0.75rem">${method}</strong></td>
+          <td>${(pVal*100).toFixed(1)}%</td>
+          <td>${(pMedianVal*100).toFixed(1)}%</td>
+          <td>${(rVal*100).toFixed(1)}%</td>
+          <td style="font-family:'Space Mono',monospace">${mapVal.toFixed(4)}</td>
+          <td class="bar-cell">
+            <div class="mini-bar">
+              <div class="mini-fill" style="width:${mapPct}%"></div>
+            </div>
+          </td>`;
+        tbody.appendChild(row);
+      });
+
+    } catch(e) {
+      console.error('Metrics load failed', e);
+    }
+  }
+
+  // ── Toast ──
+  function showToast(msg, type = 'info') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast show ${type}`;
+    setTimeout(() => { t.classList.remove('show'); }, 3500);
+  }
+
+  // ── Init ──
+  loadMetrics();
+</script>
+</body>
+</html>
